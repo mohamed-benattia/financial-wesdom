@@ -38,7 +38,6 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const zones = [...new Set([defaultTimeZone, 'UTC', 'Europe/Athens', 'Europe/London', 'Europe/Paris', 'Asia/Shanghai', 'America/New_York'])];
-  const account = accounts.find((a) => a.id === accountId);
 
   const form = (withOptions: boolean) => {
     const f = new FormData();
@@ -70,7 +69,10 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
         return;
       }
       toast.success(r.message ?? 'Imported');
-      setDone(`${r.created} buy/sell(s) imported, ${r.duplicates} already present.${r.assetsCreated?.length ? ` New assets: ${r.assetsCreated.join(', ')} — check their settings.` : ''}`);
+      if (r.fxWarning) toast.warning(r.fxWarning);
+      setDone(
+        `${r.created} buy/sell(s) imported, ${r.duplicates} already present.${r.assetsCreated?.length ? ` New assets: ${r.assetsCreated.join(', ')} — check their settings.` : ''}${r.fxFetched?.length ? ` Exchange rates fetched from the ECB: ${r.fxFetched.join(', ')}.` : ''}${r.fxWarning ? ` ${r.fxWarning}` : ''}`,
+      );
       setAnalysis(null);
     });
 
@@ -79,7 +81,7 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
   return (
     <div className="flex flex-col gap-5">
       <div className="grid items-end gap-3 md:grid-cols-[1fr_1fr_1fr_auto]">
-        <Field label="Account" htmlFor="ho-account" hint={account ? `Its currency (${account.currency}) must be the quote coin of the pairs in the file.` : undefined}>
+        <Field label="Account" htmlFor="ho-account" hint="Any currency: each buy or sell is booked in the coin it was priced in (USDT, USDC…).">
           <Select id="ho-account" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
@@ -156,6 +158,7 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
               <Badge>{analysis.counts.SKIPPED} not buys or sells</Badge>
               {analysis.counts.ERROR ? <Badge tone="negative">{analysis.counts.ERROR} with errors (not imported)</Badge> : null}
               {analysis.newAssets.length ? <span className="text-warning">New assets will be created: {analysis.newAssets.join(', ')}</span> : null}
+              {analysis.fxMissing ? <span className="text-warning">{analysis.fxMissing} without a {analysis.baseCurrency} rate yet: the ECB rates are fetched when you import.</span> : null}
             </div>
             <div className="max-h-96 overflow-auto rounded-xl border border-line">
               <Table>
@@ -168,6 +171,7 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
                     <Th>Side</Th>
                     <Th numeric>Amount (file)</Th>
                     <Th numeric>Price</Th>
+                    <Th numeric>Value ({analysis.baseCurrency})</Th>
                     <Th numeric>Fee (file)</Th>
                     <Th numeric>Units booked</Th>
                     <Th numeric>Fee booked</Th>
@@ -187,6 +191,7 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
                       <Td>{t.side ?? '—'}</Td>
                       <Td numeric>{t.amount ? formatNumber(t.amount, { locale, maxDecimals: 8 }) : '—'}</Td>
                       <Td numeric>{t.price ? formatNumber(t.price, { locale, maxDecimals: 8 }) : '—'}</Td>
+                      <Td numeric>{t.baseValue ? formatNumber(t.baseValue, { locale, decimals: 2 }) : '—'}</Td>
                       <Td numeric>{t.fee && t.feeCoin ? `${formatNumber(t.fee, { locale, maxDecimals: 8, signed: true })} ${t.feeCoin}` : '—'}</Td>
                       <Td numeric>{t.quantity ? formatNumber(t.quantity, { locale, maxDecimals: 8 }) : '—'}</Td>
                       <Td numeric>{t.feesQuote && t.quote ? `${formatNumber(t.feesQuote, { locale, maxDecimals: 4 })} ${t.quote}` : '—'}</Td>
@@ -198,7 +203,8 @@ export function HoldingsImporter({ accounts, defaultTimeZone }: { accounts: Arra
             </div>
             {analysis.trades.length > 200 ? <p className="mt-1 text-xs text-muted">Showing the first 200 of {analysis.trades.length} rows.</p> : null}
             <p className="mt-2 text-xs text-muted">
-              A buy&apos;s fee taken in the coin you bought reduces the units you receive; the fee is then recorded as its value in {account?.currency ?? 'the account currency'}. Times are shown in your time zone ({displayZone}).
+              Each trade stays in the coin it was priced in; its {analysis.baseCurrency} value uses the ECB rate of that day (USDT and USDC count as USD). A buy&apos;s fee taken in the coin you
+              bought reduces the units you receive. Times are shown in your time zone ({displayZone}).
             </p>
           </section>
           <div className="flex justify-end">

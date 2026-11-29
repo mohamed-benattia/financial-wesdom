@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { type Dec, dec, parseDecimal } from '@fcc/engine';
+import { DEFAULT_PEGS, type Dec, FxTable, dec, localDateOf, parseDecimal } from '@fcc/engine';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { DbOrTx } from '../db/client';
-import { accounts, assets, importBatches, transactions } from '../db/schema';
+import { accounts, assets, fxRates, importBatches, transactions } from '../db/schema';
+import { ensureEcbRates } from '../market-data/ecb';
 import { softDeleteTransaction } from '../ledger/repository';
 import { type ServiceContext, ServiceError, audit, inTransaction } from '../services/context';
 import { HOLDING_ACCOUNT_TYPES, createAsset, recordInvestmentOperation } from '../services/investments';
+import { getSettings } from '../services/reference';
 import { type CsvTable, detectFormats, norm, parseCsv, parseTimestamp } from './trades-csv';
 
 /**
@@ -83,6 +85,8 @@ export interface ParsedHolding {
   /** Fee recorded as a cost, in the quote currency (a bought-coin fee is valued at the execution price). */
   feesQuote: string | null;
   dedupeKey: string | null;
+  /** Order value (amount × price) in your base currency at that day's rate; null when no rate is stored yet. */
+  baseValue: string | null;
 }
 
 export interface HoldingsAnalysis {
@@ -94,18 +98,25 @@ export interface HoldingsAnalysis {
   mapping: HoldingsMapping;
   detected: { decimalSeparator: '.' | ','; dateOrder: 'YMD' | 'DMY' | 'MDY' };
   accountType: string;
-  accountCurrency: string;
+  /** Your base currency (reports are shown in it). */
+  baseCurrency: string;
   trades: ParsedHolding[];
   counts: Record<ParsedHolding['status'], number>;
   /** Assets that will be created, as "ETH/USDT". */
   newAssets: string[];
+  /** Buys and sells to import that have no base-currency rate stored yet (fetched on import). */
+  fxMissing: number;
 }
 
 // Deposits, withdrawals, rewards… are not purchases: they must never be booked as buys.
 const NON_TRADE = /deposit|withdraw|transfer|reward|airdrop|bonus|interest|dividend|earn|convert|distribution|rebate/;
 const PAIR = /^([A-Z0-9]+)[/_-]([A-Z0-9]+)$/;
 
-export function interpretHoldingRows(table: CsvTable, o: HoldingsImportOptions, accountCurrency: string): ParsedHolding[] {
+/**
+ * Each row is booked in its quote coin (ETH/USDT → USDT cash), whatever the account's own currency is.
+ * Reports convert to the base currency at the trade date.
+ */
+export function interpretHoldingRows(table: CsvTable, o: HoldingsImportOptions): ParsedHolding[] {
   const get = (r: string[], f: HoldingField) => (o.mapping[f] == null ? '' : (r[o.mapping[f]!] ?? '').trim());
   const num = (raw: string): Dec | null => parseDecimal(raw, { decimalSeparator: o.decimalSeparator });
   return table.rows.map((r, i) => {
@@ -128,6 +139,7 @@ export function interpretHoldingRows(table: CsvTable, o: HoldingsImportOptions, 
       quantity: null,
       feesQuote: null,
       dedupeKey: null,
+      baseValue: null,
     };
     const type = norm(rawType);
     if (NON_TRADE.test(type)) {
@@ -140,9 +152,6 @@ export function interpretHoldingRows(table: CsvTable, o: HoldingsImportOptions, 
       if (!pairMatch) return { ...base, side, status: 'ERROR', message: `Pair "${base.pair ?? ''}" must look like ETH/USDT` };
       const baseCoin = pairMatch[1]!;
       const quoteCoin = pairMatch[2]!;
-      if (quoteCoin !== accountCurrency) {
-        return { ...base, side, base: baseCoin, quote: quoteCoin, status: 'ERROR', message: `The account is in ${accountCurrency} but this trade is priced in ${quoteCoin}. Use an account in ${quoteCoin}.` };
-      }
       const at = parseTimestamp(get(r, 'time'), o.dateOrder, o.timeZone);
       const amount = num(get(r, 'amount'));
       const price = num(get(r, 'price'));
@@ -223,6 +232,12 @@ async function markDuplicates(db: DbOrTx, accountId: string, trades: ParsedHoldi
   }
 }
 
+/** Stored reference rates (ECB, EUR-based) with the stablecoin pegs. */
+async function loadFx(db: DbOrTx): Promise<FxTable> {
+  const rows = await db.select().from(fxRates);
+  return new FxTable(rows.map((r) => ({ date: r.date, base: r.base, quote: r.quote, rate: dec(r.rate) })));
+}
+
 export async function analyzeHoldingsCsv(db: DbOrTx, bytes: Uint8Array, filename: string, options: Partial<HoldingsImportOptions> & { accountId: string; timeZone: string }): Promise<HoldingsAnalysis> {
   const [account] = await db.select().from(accounts).where(eq(accounts.id, options.accountId));
   if (!account || account.archivedAt) throw new ServiceError('VALIDATION', 'Choose a holdings account');
@@ -240,8 +255,17 @@ export async function analyzeHoldingsCsv(db: DbOrTx, bytes: Uint8Array, filename
     dateOrder: options.dateOrder ?? detected.dateOrder,
     timeZone: options.timeZone,
   };
-  const trades = interpretHoldingRows(table, o, account.currency);
+  const trades = interpretHoldingRows(table, o);
   await markDuplicates(db, account.id, trades);
+  const settings = await getSettings(db);
+  const fx = await loadFx(db);
+  let fxMissing = 0;
+  for (const t of trades) {
+    if (!t.quote || !t.at || !t.amount || !t.price) continue;
+    const value = fx.convert(dec(t.amount).times(t.price), t.quote, settings.baseCurrency, localDateOf(new Date(t.at), o.timeZone));
+    t.baseValue = value.value?.toFixed() ?? null;
+    if (t.status === 'NEW' && t.baseValue === null) fxMissing++;
+  }
   const counts = { NEW: 0, DUPLICATE: 0, SKIPPED: 0, ERROR: 0 };
   for (const t of trades) counts[t.status]++;
   const known = new Set((await db.select({ symbol: assets.symbol, currency: assets.currency }).from(assets)).map((a) => `${a.symbol}/${a.currency}`));
@@ -255,10 +279,11 @@ export async function analyzeHoldingsCsv(db: DbOrTx, bytes: Uint8Array, filename
     mapping,
     detected,
     accountType: account.type,
-    accountCurrency: account.currency,
+    baseCurrency: settings.baseCurrency,
     trades,
     counts,
     newAssets,
+    fxMissing,
   };
 }
 
@@ -268,8 +293,25 @@ export async function commitHoldingsCsv(
   bytes: Uint8Array,
   filename: string,
   options: HoldingsImportOptions,
-): Promise<{ batchId: string; created: number; duplicates: number; skipped: number; errors: number; assetsCreated: string[] }> {
+  deps: { fetcher?: typeof fetch } = {},
+): Promise<{ batchId: string; created: number; duplicates: number; skipped: number; errors: number; assetsCreated: string[]; fxFetched: string[]; fxWarning: string | null }> {
   const a = await analyzeHoldingsCsv(ctx.db, bytes, filename, options);
+
+  // Dynamic EUR/USD: fetch the ECB rates that cover these trade dates (network, so outside the transaction).
+  // If that fails the import still goes through; reports show the base-currency value as missing, never a guess.
+  const fresh = a.trades.filter((t) => t.status === 'NEW' && t.at && t.quote);
+  let fxFetched: string[] = [];
+  let fxWarning: string | null = null;
+  if (fresh.length > 0) {
+    const earliest = fresh.map((t) => localDateOf(new Date(t.at!), options.timeZone)).sort()[0]!;
+    const currencies = [...new Set([...fresh.map((t) => t.quote!), a.baseCurrency])].map((c) => DEFAULT_PEGS[c] ?? c);
+    try {
+      ({ fetched: fxFetched } = await ensureEcbRates(ctx.db, { currencies, earliest, today: ctx.now.toISOString().slice(0, 10) }, deps.fetcher));
+    } catch (e) {
+      fxWarning = `Exchange rates could not be fetched (${e instanceof Error ? e.message : 'unknown error'}): the trades are imported, but their ${a.baseCurrency} values will show as missing until rates are imported.`;
+    }
+  }
+
   return inTransaction(ctx, async (c) => {
     const [batch] = await c.db
       .insert(importBatches)
@@ -310,6 +352,7 @@ export async function commitHoldingsCsv(
           quantity: t.quantity!,
           price: t.price!,
           fees: t.feesQuote,
+          paidIn: t.quote,
           occurredAt: t.at!,
           description: `${t.side === 'BUY' ? 'Buy' : 'Sell'} ${t.base} (${t.pair})`,
         },
@@ -319,8 +362,8 @@ export async function commitHoldingsCsv(
     }
     const summary = { created, duplicates: a.counts.DUPLICATE, skipped: a.counts.SKIPPED, errors: a.counts.ERROR, assetsCreated };
     await c.db.update(importBatches).set({ summary }).where(eq(importBatches.id, batch!.id));
-    await audit(c, 'import_batch', batch!.id, 'IMPORT', null, { filename, ...summary });
-    return { batchId: batch!.id, ...summary };
+    await audit(c, 'import_batch', batch!.id, 'IMPORT', null, { filename, ...summary, fxFetched });
+    return { batchId: batch!.id, ...summary, fxFetched, fxWarning };
   });
 }
 

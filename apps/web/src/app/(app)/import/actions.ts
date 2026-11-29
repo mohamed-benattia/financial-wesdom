@@ -68,7 +68,7 @@ export async function analyzeHoldingsAction(form: FormData): Promise<ActionState
   }
 }
 
-export async function commitHoldingsAction(form: FormData): Promise<ActionState & { created?: number; duplicates?: number; assetsCreated?: string[] }> {
+export async function commitHoldingsAction(form: FormData): Promise<ActionState & { created?: number; duplicates?: number; assetsCreated?: string[]; fxFetched?: string[]; fxWarning?: string | null }> {
   try {
     const ctx = await actionContext();
     const { bytes, name } = await readFile(form, CSV, 'Choose a .csv export of your buys and sells');
@@ -76,7 +76,7 @@ export async function commitHoldingsAction(form: FormData): Promise<ActionState 
     if (!o.mapping || !o.decimalSeparator || !o.dateOrder) throw new ServiceError('VALIDATION', 'Preview the file first');
     const r = await commitHoldingsCsv(ctx, bytes, name, o as HoldingsImportOptions);
     revalidatePath('/', 'layout');
-    return { ok: true, message: `${r.created} buy/sell(s) imported`, created: r.created, duplicates: r.duplicates, assetsCreated: r.assetsCreated };
+    return { ok: true, message: `${r.created} buy/sell(s) imported`, created: r.created, duplicates: r.duplicates, assetsCreated: r.assetsCreated, fxFetched: r.fxFetched, fxWarning: r.fxWarning };
   } catch (e) {
     return toActionState(e);
   }

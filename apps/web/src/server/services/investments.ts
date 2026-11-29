@@ -61,10 +61,17 @@ export async function setPrice(ctx: ServiceContext, raw: unknown): Promise<void>
 // ---------------------------------------------------------------------------
 
 const common = { occurredAt: instant, description: optionalText(200), notes: optionalText() };
+/** Coin the buy/sell is settled in (e.g. USDT for an ETH/USDT trade). Defaults to the account currency. */
+const paidInCurrency = z
+  .string()
+  .trim()
+  .regex(/^[A-Z0-9]{2,10}$/)
+  .nullish()
+  .transform((v) => v ?? undefined);
 
 export const investmentOperationSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('BUY'), accountId: z.uuid(), assetId: z.uuid(), quantity: positiveDecimal, price: nonNegativeDecimal, fees: optionalDecimal, ...common }),
-  z.object({ kind: z.literal('SELL'), accountId: z.uuid(), assetId: z.uuid(), quantity: positiveDecimal, price: nonNegativeDecimal, fees: optionalDecimal, ...common }),
+  z.object({ kind: z.literal('BUY'), accountId: z.uuid(), assetId: z.uuid(), quantity: positiveDecimal, price: nonNegativeDecimal, fees: optionalDecimal, paidIn: paidInCurrency, ...common }),
+  z.object({ kind: z.literal('SELL'), accountId: z.uuid(), assetId: z.uuid(), quantity: positiveDecimal, price: nonNegativeDecimal, fees: optionalDecimal, paidIn: paidInCurrency, ...common }),
   z.object({
     kind: z.literal('OPENING_POSITION'),
     accountId: z.uuid(),
@@ -113,7 +120,7 @@ export async function recordInvestmentOperation(ctx: ServiceContext, raw: Invest
       case 'SELL': {
         const account = await holdingAccount(c, op.accountId);
         const asset = await assetOf(c, op.assetId);
-        const params = { ...base, accountId: account.id, assetId: asset.id, quantity: op.quantity, price: op.price, ...(op.fees ? { fees: op.fees } : {}), currency: account.currency };
+        const params = { ...base, accountId: account.id, assetId: asset.id, quantity: op.quantity, price: op.price, ...(op.fees ? { fees: op.fees } : {}), currency: op.paidIn ?? account.currency };
         t = op.kind === 'BUY' ? f.buy(params) : f.sell(params);
         break;
       }
