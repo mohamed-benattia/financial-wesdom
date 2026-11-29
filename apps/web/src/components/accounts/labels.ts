@@ -1,0 +1,75 @@
+export const ACCOUNT_TYPE_LABEL: Record<string, string> = {
+  BANK: 'Bank account',
+  CASH_SAVINGS: 'Cash savings (Livret A, LDDS…)',
+  EMPLOYEE_SAVINGS: 'Employee savings plan (PEE/PEG)',
+  RETIREMENT: 'Retirement plan (PERCOL/PER)',
+  PEA: 'PEA',
+  SECURITIES: 'Securities account (CTO)',
+  CRYPTO_EXCHANGE: 'Crypto exchange',
+  CRYPTO_WALLET: 'Crypto wallet',
+  CFD_BROKER: 'CFD / trading broker',
+  STOCK_BROKER: 'Stock broker',
+  CASH: 'Cash',
+  REAL_ESTATE: 'Real estate',
+  OTHER_ASSET: 'Other asset',
+  LIABILITY: 'Liability / loan',
+};
+
+export const REPORTING_CLASS_LABEL: Record<string, string> = {
+  LIQUIDITY: 'Cash & current accounts',
+  SAVINGS: 'Cash savings',
+  LONG_TERM: 'Long-term investments',
+  TRADING: 'Active trading',
+  OTHER: 'Other assets & liabilities',
+};
+
+export const VALUATION_MODE_LABEL: Record<string, string> = {
+  LEDGER: 'Balance from transactions',
+  HOLDINGS: 'Holdings × prices',
+  SNAPSHOT: 'Statement value (rolled forward)',
+};
+
+export const DEFAULTS_BY_TYPE: Record<string, { reportingClass: string; valuationMode: string }> = {
+  BANK: { reportingClass: 'LIQUIDITY', valuationMode: 'LEDGER' },
+  CASH: { reportingClass: 'LIQUIDITY', valuationMode: 'LEDGER' },
+  CASH_SAVINGS: { reportingClass: 'SAVINGS', valuationMode: 'LEDGER' },
+  EMPLOYEE_SAVINGS: { reportingClass: 'LONG_TERM', valuationMode: 'SNAPSHOT' },
+  RETIREMENT: { reportingClass: 'LONG_TERM', valuationMode: 'SNAPSHOT' },
+  PEA: { reportingClass: 'LONG_TERM', valuationMode: 'HOLDINGS' },
+  SECURITIES: { reportingClass: 'LONG_TERM', valuationMode: 'HOLDINGS' },
+  CRYPTO_EXCHANGE: { reportingClass: 'LONG_TERM', valuationMode: 'HOLDINGS' },
+  CRYPTO_WALLET: { reportingClass: 'LONG_TERM', valuationMode: 'HOLDINGS' },
+  STOCK_BROKER: { reportingClass: 'LONG_TERM', valuationMode: 'HOLDINGS' },
+  CFD_BROKER: { reportingClass: 'TRADING', valuationMode: 'LEDGER' },
+  REAL_ESTATE: { reportingClass: 'OTHER', valuationMode: 'SNAPSHOT' },
+  OTHER_ASSET: { reportingClass: 'OTHER', valuationMode: 'SNAPSHOT' },
+  LIABILITY: { reportingClass: 'OTHER', valuationMode: 'LEDGER' },
+};
+
+export const TX_TYPE_LABEL: Record<string, string> = {
+  OPENING_BALANCE: 'Opening balance',
+  INCOME: 'Income',
+  EXPENSE: 'Expense',
+  REFUND: 'Refund',
+  TRANSFER: 'Transfer',
+  DEPOSIT: 'Deposit',
+  WITHDRAWAL: 'Withdrawal',
+  BONUS_CREDIT: 'Bonus credited',
+  BONUS_REMOVAL: 'Bonus removed',
+  BONUS_CONVERSION: 'Bonus → cash',
+  TRADE_PNL: 'Trade result',
+  COMMISSION: 'Commission',
+  SWAP: 'Swap',
+  BUY: 'Buy',
+  SELL: 'Sell',
+  DIVIDEND: 'Dividend',
+  INTEREST: 'Interest',
+  FEE: 'Fee',
+  TAX: 'Tax',
+  FX_EXCHANGE: 'Currency exchange',
+  EMPLOYER_CONTRIBUTION: 'Employer contribution',
+  ASSET_TRANSFER: 'Asset transfer',
+  SPLIT: 'Split',
+  REWARD: 'Reward',
+  ADJUSTMENT: 'Adjustment',
+};

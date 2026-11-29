@@ -1,0 +1,33 @@
+# dependencies & builds
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+.turbo/
+.vercel/
+
+# local data (PGlite database, uploaded attachments, backups, test screenshots)
+.data/
+uploads/
+backups/
+apps/web/e2e/screenshots/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# Personal financial data: never commit real workbooks/statements.
+# The original workbook is preserved locally at the repo root as a reference.
+*.xlsx
+*.xls
+*.csv
+!**/fixtures/**/*.csv
+!**/fixtures/**/*.xlsx
+
+# OS / editor
+.DS_Store
+.idea/
+*.log

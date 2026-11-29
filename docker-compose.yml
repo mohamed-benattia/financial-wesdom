@@ -1,0 +1,37 @@
+# Self-hosted deployment: PostgreSQL + the app, both private to this machine.
+# Put a TLS reverse proxy in front (see docs/DEPLOYMENT.md, Caddy example).
+#   cp .env.example .env   # then fill in the secrets
+#   docker compose up -d --build
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fcc
+      POSTGRES_USER: fcc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U fcc -d fcc']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://fcc:${POSTGRES_PASSWORD}@db:5432/fcc
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?set APP_ENCRYPTION_KEY in .env}
+      SETUP_TOKEN: ${SETUP_TOKEN:?set SETUP_TOKEN in .env}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-14}
+      AUTO_MIGRATE: 'true'
+    ports:
+      - '127.0.0.1:3000:3000' # only reachable through the reverse proxy
+
+volumes:
+  pgdata:

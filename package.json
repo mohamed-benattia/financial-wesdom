@@ -1,0 +1,16 @@
+{
+  "name": "fcc",
+  "private": true,
+  "description": "Financial Command Center — personal finance, investment and trading platform",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @fcc/web dev",
+    "build": "pnpm --filter @fcc/web build",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "check": "pnpm typecheck && pnpm test"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@fcc/engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pure, decimal-safe financial accounting and analytics engine (no I/O).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "decimal.js": "10.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "fast-check": "^4.10.2",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
+  }
+}

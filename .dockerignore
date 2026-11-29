@@ -1,0 +1,16 @@
+**/node_modules
+**/.next
+**/.data
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+.env
+.env.*
+backups
+uploads
+# personal data never goes into an image
+*.xlsx
+*.xls
+*.csv
+apps/web/e2e/screenshots
