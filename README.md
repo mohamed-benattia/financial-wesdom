@@ -137,6 +137,6 @@ baked into images.
 
 ## Deployment
 
-Recommended: **Vercel + Neon PostgreSQL (EU)** with encrypted nightly backups by GitHub Actions.
+Recommended: **Render (free web service) + Neon PostgreSQL (EU)** with encrypted nightly backups by GitHub Actions.
 Alternative: **Docker Compose** on your own server (PostgreSQL + app + Caddy for HTTPS).
 Step-by-step instructions, backups, restore drill and upgrades: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
