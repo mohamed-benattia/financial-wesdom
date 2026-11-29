@@ -5,6 +5,7 @@ import { accounts, budgetLines, budgetManualActuals, categories, goals, importBa
 import { upsertBudgetLine, setManualActual } from '../services/budget';
 import { type ServiceContext, ServiceError, audit, inTransaction } from '../services/context';
 import { getSettings } from '../services/reference';
+import { rollbackHoldingsImport } from './holdings-csv';
 import { rollbackTradesImport } from './trades-csv';
 import { type WorkbookAnalysis, analyzeWorkbook, normalize } from './workbook';
 
@@ -196,6 +197,7 @@ export async function rollbackImport(ctx: ServiceContext, batchId: string): Prom
     const [batch] = await c.db.select().from(importBatches).where(eq(importBatches.id, batchId));
     if (!batch || batch.status !== 'COMMITTED') throw new ServiceError('NOT_FOUND', 'Import not found or already rolled back');
     if (batch.kind === 'BROKER_TRADES_CSV') await rollbackTradesImport(c, batchId);
+    if (batch.kind === 'BROKER_HOLDINGS_CSV') await rollbackHoldingsImport(c, batchId);
     await c.db.delete(budgetManualActuals).where(eq(budgetManualActuals.importBatchId, batchId));
     await c.db.delete(budgetLines).where(eq(budgetLines.importBatchId, batchId));
     await c.db.update(importBatches).set({ status: 'ROLLED_BACK', rolledBackAt: c.now }).where(eq(importBatches.id, batchId));

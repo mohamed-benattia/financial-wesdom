@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { actionContext } from '@/server/auth/dal';
 import { type ActionState, runAction, toActionState } from '@/server/actions';
+import { type HoldingsAnalysis, type HoldingsImportOptions, analyzeHoldingsCsv, commitHoldingsCsv } from '@/server/importers/holdings-csv';
 import { type TradeImportOptions, type TradesAnalysis, analyzeTradesCsv, commitTradesCsv } from '@/server/importers/trades-csv';
 import { type WorkbookAnalysis, analyzeWorkbook } from '@/server/importers/workbook';
 import { type WorkbookImportOptions, commitWorkbook, rollbackImport, suggestMappings } from '@/server/importers/workbook-commit';
@@ -45,6 +46,37 @@ export async function commitTradesAction(form: FormData): Promise<ActionState & 
     const r = await commitTradesCsv(ctx, bytes, name, o as TradeImportOptions);
     revalidatePath('/', 'layout');
     return { ok: true, message: `${r.created} trade(s) imported`, created: r.created, duplicates: r.duplicates, instrumentsCreated: r.instrumentsCreated };
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+function holdingsOptions(form: FormData): Partial<HoldingsImportOptions> & { accountId: string; timeZone: string } {
+  const raw = JSON.parse(String(form.get('options') ?? '{}')) as Partial<HoldingsImportOptions>;
+  if (!raw.accountId) throw new ServiceError('VALIDATION', 'Choose the account');
+  if (!raw.timeZone) throw new ServiceError('VALIDATION', 'Choose the time zone of the file');
+  return raw as Partial<HoldingsImportOptions> & { accountId: string; timeZone: string };
+}
+
+export async function analyzeHoldingsAction(form: FormData): Promise<ActionState & { analysis?: HoldingsAnalysis }> {
+  try {
+    const ctx = await actionContext();
+    const { bytes, name } = await readFile(form, CSV, 'Choose a .csv export of your buys and sells');
+    return { ok: true, analysis: await analyzeHoldingsCsv(ctx.db, bytes, name, holdingsOptions(form)) };
+  } catch (e) {
+    return toActionState(e);
+  }
+}
+
+export async function commitHoldingsAction(form: FormData): Promise<ActionState & { created?: number; duplicates?: number; assetsCreated?: string[]; fxFetched?: string[]; fxWarning?: string | null }> {
+  try {
+    const ctx = await actionContext();
+    const { bytes, name } = await readFile(form, CSV, 'Choose a .csv export of your buys and sells');
+    const o = holdingsOptions(form);
+    if (!o.mapping || !o.decimalSeparator || !o.dateOrder) throw new ServiceError('VALIDATION', 'Preview the file first');
+    const r = await commitHoldingsCsv(ctx, bytes, name, o as HoldingsImportOptions);
+    revalidatePath('/', 'layout');
+    return { ok: true, message: `${r.created} buy/sell(s) imported`, created: r.created, duplicates: r.duplicates, assetsCreated: r.assetsCreated, fxFetched: r.fxFetched, fxWarning: r.fxWarning };
   } catch (e) {
     return toActionState(e);
   }

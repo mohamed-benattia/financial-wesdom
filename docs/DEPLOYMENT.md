@@ -2,11 +2,11 @@
 
 Two supported ways to run the Financial Command Center in production:
 
-| | **A. Vercel + Neon (recommended)** | **B. Docker Compose on your own server** |
+| | **A. Render + Neon (free, recommended)** | **B. Docker Compose on your own server** |
 |---|---|---|
 | You maintain | nothing (managed) | OS updates, Docker, TLS proxy, disk |
 | Database | Neon PostgreSQL, EU region, point-in-time restore | PostgreSQL 17 container with a volume |
-| Cost to start | free tiers | a small VPS (~5 €/month) |
+| Cost to start | free tiers (service sleeps when idle) | a small VPS (~5 €/month) |
 | Backups | nightly encrypted dump by GitHub Actions + Neon history | same script, run by cron on the host |
 
 Both use the same code, the same migrations and the same environment variables.
@@ -31,7 +31,7 @@ Both use the same code, the same migrations and the same environment variables.
 
 ---
 
-## A. Vercel + Neon
+## A. Render + Neon
 
 ### A.1 Database (Neon)
 1. Create a Neon project in an **EU region** (e.g. Frankfurt), PostgreSQL 17, database `fcc`.
@@ -45,34 +45,38 @@ Both use the same code, the same migrations and the same environment variables.
    # ✓ Database up to date (postgres, migrations from …/apps/web/drizzle)
    ```
 
-### A.2 Application (Vercel)
-1. Push the repository to a **private** GitHub repository and import it in Vercel.
-2. Project settings:
-   - **Root Directory:** `apps/web` (Vercel installs the pnpm workspace from the repository root)
-   - **Framework:** Next.js · **Node.js version:** 24.x
-   - **Function region:** the same as Neon (e.g. `fra1`)
-3. Environment variables (Production):
+### A.2 Application (Render, free web service)
+Vercel is not reachable from every network (it is blocked on some corporate networks), so the app runs
+on **Render** instead. The repository contains `render.yaml`, a Blueprint that defines the service.
+1. Push the repository to GitHub (see the visibility note in section E) and in Render choose
+   **New → Blueprint**, select the repository and keep the `render.yaml` defaults
+   (Node 24, Frankfurt, free plan, build `pnpm --filter @fcc/web build`, start `pnpm --filter @fcc/web start`,
+   health check `/api/health`).
+2. Render asks for the secrets marked `sync: false`. Enter:
 
    | Name | Value |
    |---|---|
-   | `DATABASE_URL` | Neon **pooled** connection string |
+   | `DATABASE_URL` | Neon **pooled** connection string (with `sslmode=require`) |
    | `APP_ENCRYPTION_KEY` | from step 0 |
    | `SETUP_TOKEN` | from step 0 |
-   | `DATABASE_POOL_MAX` | `3` (serverless: keep it small) |
 
-   Leave `AUTO_MIGRATE` unset on Vercel: several instances could start at once; migrations are applied
-   explicitly with `db:migrate` instead.
-4. Deploy, open `https://<your-app>/setup`, enter the setup token and create the owner account.
-5. In **Settings → Security**, enable two-factor authentication.
-6. Recommended: enable Vercel **Deployment Protection** for preview deployments, so that previews
-   (which may point at the same database) are not public.
+   `DATABASE_POOL_MAX=3`, `SESSION_TTL_DAYS=14` and `NODE_ENV=production` are already set by the Blueprint.
+   Leave `AUTO_MIGRATE` unset: migrations are applied explicitly with `db:migrate` (step A.1.3).
+3. Deploy. Render gives the service an `https://<name>.onrender.com` address; check
+   `https://<name>.onrender.com/api/health` → `{"status":"ok"}`, then open `/setup`, enter the setup token
+   and create the owner account.
+4. In **Settings → Security**, enable two-factor authentication.
+
+**Free-plan limits:** the service sleeps after about 15 minutes without traffic, so the first request after
+a pause takes a few seconds to wake it. It is a free tier; check Render's current limits before relying on it
+for anything critical.
 
 ### A.3 Releasing updates
 1. If the release adds files under `apps/web/drizzle/`, run `db:migrate` against Neon first (step A.1.3).
    Migrations only add or alter structures; they are applied in order and recorded, so running the
    command twice is harmless.
-2. Merge to `main` → Vercel builds and deploys. CI (`.github/workflows/ci.yml`) type-checks, runs all
-   tests and builds on every push and pull request.
+2. Merge to `main` → Render redeploys automatically (auto-deploy is on by default for Blueprints).
+   CI (`.github/workflows/ci.yml`) type-checks, runs all tests and builds on every push and pull request.
 
 ---
 
@@ -178,6 +182,6 @@ date of the drill in `DEVELOPMENT_PLAN.md`.
 - [ ] Repository is **private**; no `.env`, workbook, statement or export is committed (`git status` before every commit).
 - [ ] `APP_ENCRYPTION_KEY`, `SETUP_TOKEN`, database URLs only in the host's secret store / `.env` on the server.
 - [ ] Owner account created, two-factor enabled, password ≥ 12 characters and unique.
-- [ ] HTTPS only (HSTS is sent by the app); preview deployments protected.
+- [ ] HTTPS only (Render provides TLS; HSTS is sent by the app).
 - [ ] Backups enabled, private key stored offline, **restore drill done**.
 - [ ] Database not reachable from the internet except through the provider's TLS endpoint (Neon) or not at all (Docker: no published port).

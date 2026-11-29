@@ -27,6 +27,11 @@ export interface DbHandle {
  *  - unset                          → pglite://.data/pglite
  */
 export function createDb(url = process.env.DATABASE_URL ?? 'pglite://.data/pglite'): DbHandle {
+  // Serverless hosts (Vercel) have a read-only filesystem: an embedded database would fail
+  // on the first request with a confusing error, so refuse to start without a real URL.
+  if (!process.env.DATABASE_URL && process.env.NODE_ENV === 'production') {
+    throw new Error('DATABASE_URL is not set. Production needs a PostgreSQL URL (e.g. Neon, pooled string with sslmode=require).');
+  }
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
     const client = postgres(url, {
       // Serverless functions: keep pools tiny; poolers (Neon/PgBouncer) need prepare: false.

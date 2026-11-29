@@ -23,7 +23,12 @@ export interface FxTableOptions {
   staleAfterDays?: number;
   /** Currencies tried as a bridge for cross rates, in order. Default ['EUR', 'USD']. */
   pivots?: string[];
+  /** Stablecoins pegged 1:1 to a reference currency. Default {@link DEFAULT_PEGS}. */
+  pegs?: Record<string, string>;
 }
+
+/** 1 USDT = 1 USD and 1 USDC = 1 USD by peg (the small real deviation is ignored). */
+export const DEFAULT_PEGS: Readonly<Record<string, string>> = { USDT: 'USD', USDC: 'USD' };
 
 interface Observation {
   date: LocalDate;
@@ -40,10 +45,12 @@ export class FxTable {
   private readonly series = new Map<string, Observation[]>();
   private readonly staleAfterDays: number;
   private readonly pivots: string[];
+  private readonly pegs: Readonly<Record<string, string>>;
 
   constructor(rates: Iterable<FxRate> = [], options: FxTableOptions = {}) {
     this.staleAfterDays = options.staleAfterDays ?? 7;
     this.pivots = options.pivots ?? ['EUR', 'USD'];
+    this.pegs = options.pegs ?? DEFAULT_PEGS;
     for (const r of rates) this.addRate(r);
   }
 
@@ -77,6 +84,12 @@ export class FxTable {
         return this.withStaleness({ rate: a.rate.times(b.rate), asOf }, from, to, date);
       }
     }
+    // Pegged currencies: USDT → USD = 1, then the rest of the path is the reference currency's own.
+    const anchorFrom = this.anchor(from);
+    const anchorTo = this.anchor(to);
+    if (anchorFrom === anchorTo) return { value: { rate: ONE, asOf: null }, quality: OK };
+    if (anchorFrom !== from) return this.getRate(anchorFrom, to, date);
+    if (anchorTo !== to) return this.getRate(from, anchorTo, date);
     return {
       value: null,
       quality: qualityIssue('FX_MISSING', 'MISSING', `No ${from}→${to} exchange rate on or before ${date}`, {
@@ -92,6 +105,11 @@ export class FxTable {
     const r = this.getRate(from, to, date);
     if (r.value === null) return { value: null, quality: r.quality };
     return { value: amount.times(r.value.rate), quality: r.quality };
+  }
+
+  /** The currency a pegged currency is worth (itself when not pegged). */
+  private anchor(currency: string): string {
+    return this.pegs[currency] ?? currency;
   }
 
   /** Direct or inverse observation for a pair, without staleness evaluation. */

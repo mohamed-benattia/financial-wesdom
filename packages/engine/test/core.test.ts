@@ -171,6 +171,16 @@ describe('FxTable', () => {
     expect(before.quality.status).toBe('MISSING');
   });
 
+  it('treats stablecoins as USD by peg (USDT, USDC) and converts them through the EUR/USD rate', () => {
+    expectDec(fx.getRate('USDT', 'USD', '2026-11-13').value!.rate, '1');
+    expectDec(fx.getRate('USDT', 'USDC', '2026-11-13').value!.rate, '1');
+    expectDec(fx.getRate('USD', 'USDC', '2026-11-13').value!.rate, '1');
+    expectDec(fx.getRate('USDT', 'EUR', '2026-11-13').value!.rate, dec(1).div(d('1.10')).toFixed());
+    expectDec(fx.getRate('EUR', 'USDC', '2026-11-13').value!.rate, '1.10');
+    // no EUR/USD rate on or before the date → still MISSING, never a guessed rate
+    expect(fx.getRate('USDT', 'EUR', '2026-11-09').value).toBeNull();
+  });
+
   it('inverts and crosses rates', () => {
     expectDec(fx.convert(d(110), 'USD', 'EUR', '2026-11-13').value!, 100);
     // USD→GBP via EUR: 1/1.10 × 0.88 = 0.8

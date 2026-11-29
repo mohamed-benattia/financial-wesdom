@@ -1,0 +1,32 @@
+# Render Blueprint: free Node web service for the Financial Command Center.
+# Create it in Render: New → Blueprint → select this repository.
+# Secrets (sync: false) are requested in the Render dashboard and never stored in git.
+# Database: Neon (PostgreSQL). Apply the schema once from your machine (see docs/DEPLOYMENT.md).
+services:
+  - type: web
+    name: fcc
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @fcc/web build
+    startCommand: pnpm --filter @fcc/web start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: NEXT_TELEMETRY_DISABLED
+        value: '1'
+      - key: DATABASE_URL # Neon POOLED string, host contains "-pooler", ends with ?sslmode=require
+        sync: false
+      - key: APP_ENCRYPTION_KEY # from: pnpm --silent --filter @fcc/web secrets
+        sync: false
+      - key: SETUP_TOKEN # from: pnpm --silent --filter @fcc/web secrets
+        sync: false
+      - key: DATABASE_POOL_MAX
+        value: '3'
+      - key: SESSION_TTL_DAYS
+        value: '14'
