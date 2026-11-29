@@ -56,7 +56,7 @@ export const TRADE_FIELDS = ['ticket', 'symbol', 'direction', 'volume', 'openTim
 export type TradeField = (typeof TRADE_FIELDS)[number];
 export type ColumnMapping = Partial<Record<TradeField, number | null>>;
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9/&]+/g, ' ').trim();
+export const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9/&]+/g, ' ').trim();
 
 const SYNONYMS: Record<TradeField, string[]> = {
   ticket: ['ticket', 'position', 'position id', 'order', 'deal', 'id', 'ticket number', 'trade id', 'n ordre'],
@@ -168,7 +168,7 @@ export function parseTimestamp(raw: string, order: TradeImportOptions['dateOrder
   return instantFromZoned(date, { hour: Number(m[4] ?? 0), minute: Number(m[5] ?? 0), second: Number(m[6] ?? 0) }, timeZone);
 }
 
-function detectFormats(table: CsvTable, mapping: ColumnMapping): TradesAnalysis['detected'] {
+export function detectFormats(table: CsvTable, mapping: ColumnMapping): TradesAnalysis['detected'] {
   const col = (f: TradeField) => (mapping[f] == null ? [] : table.rows.map((r) => r[mapping[f]!] ?? '').filter(Boolean));
   const numbers = [...col('openPrice'), ...col('profit'), ...col('volume')];
   const comma = numbers.filter((x) => /\d,\d{1,2}$|\d,\d{4,}$/.test(x) && !x.includes('.')).length;

@@ -3,7 +3,7 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DbOrTx } from '../db/client';
 import { ASSET_CLASSES, accounts, assets, prices } from '../db/schema';
-import { insertTransaction } from '../ledger/repository';
+import { type TransactionMeta, insertTransaction } from '../ledger/repository';
 import { decimalInput, instant, localDate, nonNegativeDecimal, optionalDecimal, optionalText, parseInput, positiveDecimal } from '../validation';
 import { type ServiceContext, ServiceError, audit, inTransaction, notFound } from './context';
 import { systemCategories } from './reference';
@@ -82,11 +82,14 @@ export const investmentOperationSchema = z.discriminatedUnion('kind', [
 ]);
 export type InvestmentOperationInput = z.input<typeof investmentOperationSchema>;
 
+/** Account types that hold investments (buys/sells of assets are allowed on them). */
+export const HOLDING_ACCOUNT_TYPES = ['PEA', 'SECURITIES', 'CRYPTO_EXCHANGE', 'CRYPTO_WALLET', 'STOCK_BROKER', 'EMPLOYEE_SAVINGS', 'RETIREMENT'] as const;
+
 async function holdingAccount(ctx: ServiceContext, id: string) {
   const [a] = await ctx.db.select().from(accounts).where(eq(accounts.id, id));
   if (!a) throw notFound('Account');
   if (a.archivedAt) throw new ServiceError('ACCOUNT_ARCHIVED', `Account "${a.name}" is archived`);
-  if (a.valuationMode === 'LEDGER' && !['PEA', 'SECURITIES', 'CRYPTO_EXCHANGE', 'CRYPTO_WALLET', 'STOCK_BROKER', 'EMPLOYEE_SAVINGS', 'RETIREMENT'].includes(a.type)) {
+  if (a.valuationMode === 'LEDGER' && !(HOLDING_ACCOUNT_TYPES as readonly string[]).includes(a.type)) {
     throw new ServiceError('NOT_AN_INVESTMENT_ACCOUNT', `"${a.name}" does not hold investments (change its valuation to "Holdings × prices")`);
   }
   return a;
@@ -98,7 +101,8 @@ async function assetOf(ctx: ServiceContext, id: string) {
   return a;
 }
 
-export async function recordInvestmentOperation(ctx: ServiceContext, raw: InvestmentOperationInput): Promise<string> {
+/** `meta` lets importers tag the entry (batch, dedupe key, broker order reference). */
+export async function recordInvestmentOperation(ctx: ServiceContext, raw: InvestmentOperationInput, meta: TransactionMeta = {}): Promise<string> {
   const op = parseInput(investmentOperationSchema, raw);
   return inTransaction(ctx, async (c) => {
     const id = crypto.randomUUID();
@@ -141,7 +145,7 @@ export async function recordInvestmentOperation(ctx: ServiceContext, raw: Invest
         break;
       }
     }
-    await insertTransaction(c, t, { source: 'MANUAL', notes: op.notes ?? null, description: op.description ?? null });
+    await insertTransaction(c, t, { source: 'MANUAL', ...meta, notes: op.notes ?? null, description: op.description ?? null });
     return id;
   });
 }
