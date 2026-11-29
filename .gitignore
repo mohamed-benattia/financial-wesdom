@@ -17,7 +17,6 @@ apps/web/e2e/screenshots/
 # secrets
 .env
 .env.*
-!.env.example
 
 # Personal financial data: never commit real workbooks/statements.
 # The original workbook is preserved locally at the repo root as a reference.
